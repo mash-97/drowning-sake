@@ -1,0 +1,48 @@
+{% extends "profile/profile_base.html" %}
+{% block profile_content %}
+    <div class="content-header">
+        <h2>Two-Factor Authentication</h2>
+        <p>Manage your TOTP settings and devices</p>
+    </div>
+    <div style="max-width: 600px;">
+        {% if has_2fa_enabled %}
+            <div class="alert alert-success">
+                Two-factor authentication is <strong>enabled</strong> on your account.
+            </div>
+            <div style="background-color: #f9f9f9; padding: 1.5rem; border-radius: 4px; margin-bottom: 2rem;">
+                <h3 style="margin-bottom: 1rem;">Active Devices</h3>
+                {% if totp_devices %}
+                    <ul style="margin: 0; padding: 0; list-style: none;">
+                        {% for device in totp_devices %}
+                            <li style="padding: 0.75rem 0; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e0e0e0;">
+                                <div>
+                                    <strong>{{ device.name }}</strong><br>
+                                    <span class="text-muted" style="font-size: 0.9rem;">
+                                        Added {{ device.confirmed_at|date:"M d, Y" | default:"Recently" }}
+                                    </span>
+                                </div>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted">No devices configured.</p>
+                {% endif %}
+            </div>
+            <div class="btn-group">
+                <form method="post" action="{% url 'profile:disable_totp' user_id=profile_user.id %}" style="display: inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger" onclick="return confirm('Are you sure? This will disable all 2FA on your account.');">
+                        Disable 2FA
+                    </button>
+                </form>
+            </div>
+        {% else %}
+            <div class="alert alert-info">
+                Two-factor authentication is not enabled on your account. Enable it to add an extra layer of security.
+            </div>
+            <div class="btn-group">
+                <a href="{% url 'profile:setup_totp' user_id=profile_user.id %}" class="btn">Enable 2FA</a>
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}

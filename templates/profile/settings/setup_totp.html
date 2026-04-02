@@ -1,0 +1,42 @@
+{% extends "profile/profile_base.html" %}
+{% block profile_content %}
+    <div class="content-header">
+        <h2>Enable Two-Factor Authentication</h2>
+        <p>Scan the QR code below with your authenticator app</p>
+    </div>
+    <div style="max-width: 600px;">
+        <div class="alert alert-info">
+            <strong>What is TOTP?</strong> Time-based One-Time Password (TOTP) adds an extra layer of security by requiring a code from your phone authenticator app when logging in.
+        </div>
+        <div style="background-color: #f9f9f9; padding: 2rem; border-radius: 4px; text-align: center; margin-bottom: 2rem;">
+            <h3 style="margin-bottom: 1rem;">Step 1: Scan QR Code</h3>
+            <img src="{{ qr_code }}" alt="TOTP QR Code" style="max-width: 300px; border: 1px solid #ddd; padding: 10px; border-radius: 4px;">
+            <p style="margin-top: 1rem; font-size: 0.9rem; color: #666;">
+                Can't scan? Enter this key manually:
+            </p>
+            <code style="display: block; background-color: #fff; padding: 0.75rem; border-radius: 4px; margin: 0.5rem 0; font-family: monospace; word-break: break-all;">
+                {{ secret_key }}
+            </code>
+        </div>
+        <div style="background-color: #f9f9f9; padding: 1.5rem; border-radius: 4px; margin-bottom: 2rem;">
+            <h3 style="margin-bottom: 1rem;">Recommended Apps:</h3>
+            <ul style="margin: 0; padding: 1rem 0 0 1.5rem;">
+                <li>Google Authenticator</li>
+                <li>Microsoft Authenticator</li>
+                <li>Authy</li>
+                <li>FreeOTP</li>
+            </ul>
+        </div>
+        <form method="post">
+            {% csrf_token %}
+            <div class="form-group">
+                <label for="token">Step 2: Enter the 6-digit code from your app</label>
+                <input type="text" name="token" id="token" class="form-control" maxlength="6" inputmode="numeric" placeholder="000000" required>
+            </div>
+            <div class="btn-group">
+                <button type="submit" class="btn">Verify and Enable 2FA</button>
+                <a href="{% url 'profile:totp_settings' user_id=profile_user.id %}" class="btn btn-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+{% endblock %}

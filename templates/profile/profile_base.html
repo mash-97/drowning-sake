@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Profile - {{ profile_user.get_full_name|default:profile_user.username }}{% endblock %}
+
+{% block extra_css %}
+    <style>
+        .profile-container {
+            display: grid;
+            grid-template-columns: 250px 1fr;
+            gap: 2rem;
+        }
+
+        .profile-sidebar {
+            background-color: #fff;
+            padding: 1.5rem;
+            border-radius: 4px;
+            height: fit-content;
+        }
+
+        .profile-header {
+            margin-bottom: 1.5rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .profile-avatar {
+            width: 100px;
+            height: 100px;
+            border-radius: 50%;
+            background-color: #ecf0f1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+            font-size: 3rem;
+            color: #bdc3c7;
+        }
+
+        .profile-avatar img {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
+        .profile-name {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+        }
+
+        .profile-username {
+            color: #999;
+            font-size: 0.9rem;
+        }
+
+        .tab-nav {
+            list-style: none;
+        }
+
+        .tab-nav li {
+            margin-bottom: 0.5rem;
+        }
+
+        .tab-nav a {
+            display: block;
+            padding: 0.75rem 1rem;
+            background-color: transparent;
+            color: #333;
+            text-decoration: none;
+            border-radius: 4px;
+            border-left: 3px solid transparent;
+            transition: all 0.2s;
+        }
+
+        .tab-nav a:hover {
+            background-color: #f0f0f0;
+            border-left-color: #3498db;
+        }
+
+        .tab-nav a.active {
+            background-color: #ecf2ff;
+            border-left-color: #3498db;
+            font-weight: 600;
+        }
+
+        .profile-content {
+            background-color: #fff;
+            padding: 2rem;
+            border-radius: 4px;
+        }
+
+        .content-header {
+            margin-bottom: 2rem;
+            border-bottom: 1px solid #e0e0e0;
+            padding-bottom: 1rem;
+        }
+
+        .content-header h2 {
+            font-size: 1.75rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .content-header p {
+            color: #666;
+            font-size: 0.95rem;
+        }
+
+        @media (max-width: 768px) {
+            .profile-container {
+                grid-template-columns: 1fr;
+            }
+
+            .profile-sidebar {
+                display: none;
+            }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <div class="profile-container">
+        <aside class="profile-sidebar">
+            <div class="profile-header">
+                <div class="profile-avatar">
+                    {% if profile.avatar %}
+                        <img src="{{ profile.avatar.url }}" alt="{{ profile_user.username }}">
+                    {% else %}
+                        👤
+                    {% endif %}
+                </div>
+                <div class="profile-name">{{ profile_user.get_full_name|default:profile_user.username }}</div>
+                <div class="profile-username">@{{ profile_user.username }}</div>
+            </div>
+
+            <nav>
+                <ul class="tab-nav">
+                    <li>
+                        <a href="{% url 'profile:view_by_id' user_id=profile_user.id %}" class="{% if request.resolver_match.url_name == 'view' or request.resolver_match.url_name == 'view_by_id' %}active{% endif %}">
+                            📋 Basic Info
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'profile:totp_settings' user_id=profile_user.id %}" class="{% if 'totp_settings' in request.resolver_match.url_name or 'setup_totp' in request.resolver_match.url_name or 'device' in request.resolver_match.url_name %}active{% endif %}">
+                            🔐 2FA Settings
+                        </a>
+                    </li>
+                    {% if user.is_staff %}
+                        <li>
+                            <a href="{% url 'profile:admin_settings' %}" class="{% if 'admin_settings' in request.resolver_match.url_name %}active{% endif %}">
+                                ⚙️ Admin
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{% url 'profile:admin_user_status' %}" class="{% if 'admin_user_status' in request.resolver_match.url_name %}active{% endif %}">
+                                👤 Users Status
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{% url 'profile:admin_audit_log' %}" class="{% if 'admin_audit_log' in request.resolver_match.url_name %}active{% endif %}">
+                                📜 Audit Logs
+                            </a>
+                        </li>
+                    {% endif %}
+                </ul>
+            </nav>
+        </aside>
+
+        <section class="profile-content">
+            {% block profile_content %}{% endblock %}
+        </section>
+    </div>
+{% endblock %}
+

@@ -1,0 +1,46 @@
+{% extends "profile/profile_base.html" %}
+{% block title %}User 2FA Status - Admin{% endblock %}
+{% block profile_content %}
+    <div style="background-color: #fff; padding: 2rem; border-radius: 4px;">
+        <h1 style="margin-bottom: 1rem;">User 2FA Status Overview</h1>
+        <p style="color: #666; margin-bottom: 2rem;">View all users and their 2FA configuration status</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>2FA Enabled</th>
+                    <th>Devices</th>
+                    <th>Last Login</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for status in user_statuses %}
+                    <tr>
+                        <td>{{ status.user.username }}</td>
+                        <td>{{ status.user.email }}</td>
+                        <td>
+                            {% if status.has_2fa %}
+                                <span style="color: #27ae60; font-weight: 600;">✓ Enabled</span>
+                            {% else %}
+                                <span style="color: #e74c3c; font-weight: 600;">✗ Disabled</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ status.device_count }}</td>
+                        <td>
+                            {% if status.last_login %}
+                                {{ status.last_login|date:"M d, Y H:i" }}
+                            {% else %}
+                                Never
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">No users found.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

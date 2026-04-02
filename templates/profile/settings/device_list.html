@@ -1,0 +1,37 @@
+{% extends "profile/profile_base.html" %}
+{% block profile_content %}
+    <div class="content-header">
+        <h2>Manage Devices</h2>
+        <p>View and manage your TOTP devices</p>
+    </div>
+    <div style="max-width: 600px;">
+        {% if totp_devices %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Device Name</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for device in totp_devices %}
+                        <tr>
+                            <td>{{ device.name }}</td>
+                            <td>
+                                <form method="post" action="{% url 'profile:delete_device' user_id=profile_user.id device_id=device.id %}" style="display: inline;">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-danger" style="font-size: 0.9rem; padding: 0.5rem 1rem;" onclick="return confirm('Delete this device?');">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="text-muted">No devices configured.</p>
+        {% endif %}
+        <div style="margin-top: 2rem;">
+            <a href="{% url 'profile:totp_settings' user_id=profile_user.id %}" class="btn btn-secondary">Back</a>
+        </div>
+    </div>
+{% endblock %}

@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'django_otp.plugins.otp_static',
     'django_otp.plugins.otp_totp',
     'two_factor',
+    'auth_system',
 ]
 
 MIDDLEWARE = [
@@ -51,6 +52,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django_otp.middleware.OTPMiddleware',
+    'auth_system.middleware.TwoFactorEnforcementMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -124,4 +126,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 LOGIN_URL = 'two_factor:login'
-LOGIN_REDIRECT_URL = 'two_factor:profile'
+LOGIN_REDIRECT_URL = 'profile:view'
+LOGOUT_REDIRECT_URL = 'index'
+# OTP & 2FA Configuration
+OTP_TOTP_ISSUER = 'drowning_sake'
+SESSION_TIMEOUT = 30  # minutes
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'

@@ -1,0 +1,40 @@
+{% extends "profile/profile_base.html" %}
+{% block title %}Audit Log - Admin{% endblock %}
+{% block profile_content %}
+    <div style="background-color: #fff; padding: 2rem; border-radius: 4px;">
+        <h1 style="margin-bottom: 1rem;">Authentication Audit Log</h1>
+        <p style="color: #666; margin-bottom: 2rem;">Recent authentication events and activities</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>User</th>
+                    <th>Event Type</th>
+                    <th>IP Address</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                    <tr>
+                        <td>{{ log.timestamp|date:"M d, Y H:i:s" }}</td>
+                        <td>{{ log.user.username|default:"N/A" }}</td>
+                        <td><strong>{{ log.get_event_type_display }}</strong></td>
+                        <td><code>{{ log.ip_address|default:"N/A" }}</code></td>
+                        <td>
+                            {% if log.success %}
+                                <span style="color: #27ae60;">✓ Success</span>
+                            {% else %}
+                                <span style="color: #e74c3c;">✗ Failed</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center text-muted">No audit logs found.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

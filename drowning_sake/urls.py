@@ -15,11 +15,23 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.shortcuts import redirect
 from django.urls import path
 from django.urls.conf import include
 from two_factor.urls import urlpatterns as tf_urls
+from django.conf.urls.static import static
+from django.conf import settings
+def index_redirect(request):
+    if request.user.is_authenticated:
+        return redirect('profile:view')
+    return redirect('two_factor:login')
 
 urlpatterns = [
+    path('', index_redirect, name='index'),
     path('admin/', admin.site.urls),
     path('two-factor/', include(tf_urls)),
+    path('accounts/', include('django.contrib.auth.urls')),
+    path('profile/', include('auth_system.urls')),
 ]
+
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
