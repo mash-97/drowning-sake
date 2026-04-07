@@ -378,16 +378,68 @@ def user_2fa_status_view(request):
         messages.error(request, 'You do not have permission to access this page.')
         return redirect('profile:view')
     
+    if request.method == 'POST':
+        target_user_id = request.POST.get('target_user_id')
+        action = request.POST.get('action')
+
+        if not target_user_id or action not in {'enable', 'disable'}:
+            messages.error(request, 'Invalid action request.')
+            return redirect('profile:admin_user_status')
+
+        target_user = get_object_or_404(User, pk=target_user_id)
+        profile, _ = UserProfile.objects.get_or_create(user=target_user)
+        previous_state = profile.two_fa_enforced
+
+        if action == 'enable':
+            profile.two_fa_enforced = True
+            profile.save(update_fields=['two_fa_enforced', 'updated_at'])
+
+            if previous_state:
+                messages.info(request, f'2FA enforcement was already enabled for {target_user.username}.')
+            else:
+                messages.success(request, f'2FA enforcement enabled for {target_user.username}.')
+
+        elif action == 'disable':
+            profile.two_fa_enforced = False
+            profile.totp_verified = False
+            profile.save(update_fields=['two_fa_enforced', 'totp_verified', 'updated_at'])
+
+            # Disable active factors so login flow no longer prompts for OTP.
+            TOTPDevice.objects.filter(user=target_user).delete()
+            StaticDevice.objects.filter(user=target_user).delete()
+
+            if previous_state:
+                messages.success(request, f'2FA disabled for {target_user.username}.')
+            else:
+                messages.info(request, f'2FA was already disabled for {target_user.username}.')
+
+        log_audit_event(
+            request,
+            'ADMIN_OVERRIDE',
+            request.user,
+            details={
+                'action': f'{action}_user_2fa',
+                'target_user_id': target_user.id,
+                'target_username': target_user.username,
+                'previous_two_fa_enforced': previous_state,
+                'new_two_fa_enforced': profile.two_fa_enforced,
+            }
+        )
+
+        return redirect('profile:admin_user_status')
+
     users = User.objects.all()
     user_statuses = []
     
     for user in users:
         totp_devices = TOTPDevice.objects.filter(user=user, confirmed=True)
+        profile, _ = UserProfile.objects.get_or_create(user=user)
         user_statuses.append({
             'user': user,
             'has_2fa': totp_devices.exists(),
             'device_count': totp_devices.count(),
             'last_login': user.last_login,
+            'is_enforced': profile.two_fa_enforced,
         })
     
     context = {

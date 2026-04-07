@@ -369,6 +369,7 @@ templates/
 | User accesses admin settings | `request.user.is_staff` | Allow; otherwise deny (403) |
 | User performs TOTP action | `request.user == target_user` or `is_staff` | Allow |
 | User views audit log | `request.user.is_staff` | Allow; otherwise deny (403) |
+| Admin toggles a user's 2FA enforcement | `request.user.is_staff` | Allow; otherwise deny (403) |
 
 ### 9.3 OTP Requirement Logic
 
@@ -452,7 +453,11 @@ templates/
 - Table: User, 2FA enabled, devices count, last login, status
 - Filter: By 2FA status, by role, by department
 - Export: Download user 2FA report
-- Quick actions: Disable 2FA for user, reset device, contact user
+- Quick actions: Enable 2FA for user, disable 2FA for user, reset device, contact user
+- Action endpoint: submit POST actions from `UserTwoFactorStatusView` (`/profile/admin/user-status/`) to avoid extra admin screens
+- Enable behavior: set `UserProfile.two_fa_enforced=True`; if user has no confirmed `TOTPDevice`, redirect user to setup/enforcement flow on next protected request
+- Disable behavior: set `UserProfile.two_fa_enforced=False`; optionally revoke all user `TOTPDevice` and `StaticDevice` entries (policy-controlled hard disable)
+- Safety rules: actions are idempotent and must return clear success/warning messages when no state change is required
 
 **Feature: Audit Log**
 - Events logged: Login, logout, 2FA setup, device add/remove, failed attempts
@@ -484,6 +489,8 @@ templates/
 - **Audit Logging**: Log all authentication events for compliance
 - **Lockout Policy**: Temporary lockout after N failed attempts
 - **Admin Override**: Log all admin overrides for accountability
+- **Per-user 2FA Toggle Controls**: Staff-only operations, CSRF-protected POST only, never GET
+- **Admin Toggle Audit Trail**: Record actor, target user, previous state, new state, and optional reason in `ADMIN_OVERRIDE`
 
 ### 11.4 Backup Code Security
 
@@ -507,6 +514,9 @@ templates/
 | Admin deletes user with active 2FA | Clean up associated TOTP/static devices |
 | Grace period expired, 2FA not enabled | Prompt on next login, don't force yet (warnings) |
 | Concurrent TOTP setup attempts | Lock setup, require completion or cancellation first |
+| Admin enables 2FA for user without device | Mark enforced and direct user to TOTP setup on next access |
+| Admin disables 2FA for already-disabled user | Treat as no-op, show informational message, still audit as attempted override |
+| Two admins toggle same user concurrently | Last write wins; both actions logged with timestamps |
 
 ### 12.2 Recovery Flows
 

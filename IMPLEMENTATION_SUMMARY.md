@@ -97,6 +97,12 @@ Event Types:
 - `user_2fa_status_view()` - View all users' 2FA status
 - `audit_log_view()` - View authentication audit logs
 
+**Admin Toggle Enhancement (implemented):**
+- Extend `user_2fa_status_view()` to accept staff-only POST actions for per-user 2FA enable/disable
+- Enable action target: set `UserProfile.two_fa_enforced=True` for selected user
+- Disable action target: set `UserProfile.two_fa_enforced=False` and revoke `TOTPDevice`/`StaticDevice` for hard disable
+- Record each action as `ADMIN_OVERRIDE` with actor, target user, previous/new state, and outcome
+
 **Utilities:**
 - `get_client_ip()` - Extract client IP address
 - `log_audit_event()` - Log authentication events
@@ -141,7 +147,7 @@ Event Types:
 
 **Admin Templates:**
 - `admin/global_settings.html` - Global 2FA settings form
-- `admin/user_status.html` - User 2FA status table
+- `admin/user_status.html` - User 2FA status table with per-user enable/disable controls
 - `admin/audit_log.html` - Audit log table
 
 **Design Features:**
@@ -355,8 +361,13 @@ Check if user viewing own or admin override
 ### Phase 3: Admin Features
 - [ ] User 2FA status filtering
 - [ ] Audit log filtering and export
-- [ ] Per-user 2FA enforcement
+- [x] Per-user 2FA enforcement via `user_2fa_status_view` actions (enable/disable)
 - [ ] Batch user 2FA configuration
+
+### Clarified Requirement (April 7, 2026)
+- Admins should be able to individually enable or disable 2FA per user directly from `/profile/admin/user-status/`.
+- This is compatible with the current model (`UserProfile.two_fa_enforced`) and audit model (`AuthenticationAuditLog`).
+- Enforcement must be staff-only, CSRF-protected POST, and fully audit-logged.
 
 ### Phase 4: Advanced Features
 - [ ] Rate limiting on login attempts

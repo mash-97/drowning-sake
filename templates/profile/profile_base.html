@@ -141,8 +141,13 @@
                         </a>
                     </li>
                     <li>
-                        <a href="{% url 'profile:totp_settings' user_id=profile_user.id %}" class="{% if 'totp_settings' in request.resolver_match.url_name or 'setup_totp' in request.resolver_match.url_name or 'device' in request.resolver_match.url_name %}active{% endif %}">
+                        <a href="{% url 'profile:totp_settings' user_id=profile_user.id %}" class="{% if 'totp_settings' in request.resolver_match.url_name or 'setup_totp' in request.resolver_match.url_name %}active{% endif %}">
                             🔐 2FA Settings
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'profile:device_list' user_id=profile_user.id %}" class="{% if 'devices_list' in request.resolver_match.url_name or 'devices_list' in request.resolver_match.url_name or 'device' in request.resolver_match.url_name %}active{% endif %}">
+                            🖧 Manage Devices
                         </a>
                     </li>
                     {% if user.is_staff %}

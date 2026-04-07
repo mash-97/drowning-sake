@@ -129,6 +129,59 @@ class AdminViewsTests(TestCase):
 		settings_obj = GlobalTwoFactorSettings.get_settings()
 		self.assertTrue(settings_obj.enforce_2fa_globally)
 
+	def test_non_admin_cannot_toggle_user_2fa_from_user_status(self):
+		self.client.login(username="user", password="pass12345")
+		response = self.client.post(
+			reverse("profile:admin_user_status"),
+			data={"target_user_id": self.user.id, "action": "enable"},
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(response.url, reverse("profile:view"))
+		profile = UserProfile.objects.get_or_create(user=self.user)[0]
+		self.assertFalse(profile.two_fa_enforced)
+
+	def test_admin_can_enable_user_2fa_enforcement_from_user_status(self):
+		self.client.login(username="admin", password="pass12345")
+		response = self.client.post(
+			reverse("profile:admin_user_status"),
+			data={"target_user_id": self.user.id, "action": "enable"},
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(response.url, reverse("profile:admin_user_status"))
+
+		profile = UserProfile.objects.get(user=self.user)
+		self.assertTrue(profile.two_fa_enforced)
+
+		audit_entry = AuthenticationAuditLog.objects.filter(
+			user=self.admin,
+			event_type="ADMIN_OVERRIDE",
+			details__action="enable_user_2fa",
+			details__target_user_id=self.user.id,
+		).first()
+		self.assertIsNotNone(audit_entry)
+
+	def test_admin_can_disable_user_2fa_and_revoke_devices_from_user_status(self):
+		profile = UserProfile.objects.get_or_create(user=self.user)[0]
+		profile.two_fa_enforced = True
+		profile.totp_verified = True
+		profile.save()
+		TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
+		StaticDevice.objects.create(user=self.user, name="backup", confirmed=True)
+
+		self.client.login(username="admin", password="pass12345")
+		response = self.client.post(
+			reverse("profile:admin_user_status"),
+			data={"target_user_id": self.user.id, "action": "disable"},
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(response.url, reverse("profile:admin_user_status"))
+
+		profile.refresh_from_db()
+		self.assertFalse(profile.two_fa_enforced)
+		self.assertFalse(profile.totp_verified)
+		self.assertFalse(TOTPDevice.objects.filter(user=self.user).exists())
+		self.assertFalse(StaticDevice.objects.filter(user=self.user).exists())
+
 
 class TotpFlowTests(TestCase):
 	def setUp(self):
