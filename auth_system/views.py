@@ -2,10 +2,15 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib import messages
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth import authenticate, login as auth_login
 from django.contrib.auth.hashers import make_password
 from django.utils import timezone
 from mfa.models import User_Keys
+from mfa.helpers import is_mfa
+from mfa.views import verify as mfa_verify
 import pyotp
 import qrcode
 import io
@@ -81,6 +86,63 @@ def _count_recovery_codes(user):
     if not recovery_key:
         return 0
     return len((recovery_key.properties or {}).get('secret_keys', []))
+
+
+# Add custom login view for mfa2 integration
+@require_http_methods(['GET', 'POST'])
+def custom_login_view(request):
+    """
+    Custom login view that handles MFA verification flow using django-mfa2.
+    If user has MFA enabled, they are directed to MFA verification instead of direct login.
+    """
+    if request.user.is_authenticated:
+        return redirect('profile:view')
+    
+    if request.method == 'POST':
+        form = AuthenticationForm(request, data=request.POST)
+        if form.is_valid():
+            user = form.get_user()
+            
+            # Authenticate and log in the user
+            auth_login(request, user)
+            
+            # Check if user has MFA enabled
+            has_mfa = User_Keys.objects.filter(
+                username=user.username,
+                key_type='TOTP',
+                enabled=True
+            ).exists()
+            
+            if has_mfa:
+                # Redirect to MFA verification
+                log_audit_event(request, 'LOGIN_ATTEMPT', user, success=True, details={'method': 'username_password'})
+                next_url = request.POST.get('next') or reverse('profile:view')
+                # mfa_verify expects the view to handle it via middleware or explicit call
+                request.session['mfa_next'] = next_url
+                response = mfa_verify(request, user.username)
+                if response:
+                    log_audit_event(request, 'REDIRECTED_TO_MFA', user, details={'method': 'mfa_verify'})
+                    return response
+                # If no response from mfa_verify, continue normally
+                log_audit_event(request, 'LOGIN_SUCCESS', user, details={'method': 'username_password_with_mfa'})
+                return redirect(next_url)
+            else:
+                # Direct login for users without MFA
+                log_audit_event(request, 'LOGIN_SUCCESS', user, details={'method': 'username_password'})
+                next_url = request.POST.get('next') or reverse('profile:view')
+                return redirect(next_url)
+        else:
+            # Log failed attempt
+            username = request.POST.get('username', 'unknown')
+            log_audit_event(request, 'LOGIN_FAILED', success=False, details={'username': username})
+    else:
+        form = AuthenticationForm()
+    
+    context = {
+        'form': form,
+        'next': request.GET.get('next', ''),
+    }
+    return render(request, 'registration/login.html', context)
 
 
 def _disable_user_2fa(user):

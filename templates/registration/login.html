@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Login{% endblock %}
+{% block content %}
+<div style="max-width: 480px; margin: 2rem auto; background: #fff; padding: 1.5rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);">
+    <h2 style="margin-bottom: 0.5rem;">Sign In</h2>
+    <p class="text-muted" style="margin-bottom: 1.5rem;">Enter your credentials to access your account. If you have multi-factor authentication enabled, you'll be prompted to verify your identity.</p>
+
+    {% if form.non_field_errors %}
+        <div class="error-list">
+            <ul>
+                {% for error in form.non_field_errors %}
+                    <li>{{ error }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+
+        <div class="form-group">
+            <label for="{{ form.username.id_for_label }}">Username</label>
+            <input type="text" id="{{ form.username.id_for_label }}" name="username" class="form-control" value="{{ form.username.value|default:'' }}" required autofocus>
+            {% if form.username.errors %}
+                <div class="error-list" style="margin-top: 0.25rem;">
+                    <ul>
+                        {% for error in form.username.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="form-group">
+            <label for="{{ form.password.id_for_label }}">Password</label>
+            <input type="password" id="{{ form.password.id_for_label }}" name="password" class="form-control" required>
+            {% if form.password.errors %}
+                <div class="error-list" style="margin-top: 0.25rem;">
+                    <ul>
+                        {% for error in form.password.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+        </div>
+
+        <button type="submit" class="btn" style="width: 100%;">Sign In</button>
+        <input type="hidden" name="next" value="{{ next }}">
+    </form>
+
+    <div style="margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #e0e0e0; text-align: center;">
+        <p class="text-muted" style="margin: 0;">Don't have an account? <a href="#" style="color: #3498db; text-decoration: none;">Sign up here</a></p>
+    </div>
+</div>
+{% endblock %}
+
