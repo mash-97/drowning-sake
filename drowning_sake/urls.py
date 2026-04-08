@@ -28,7 +28,7 @@ def index_redirect(request):
 urlpatterns = [
     path('', index_redirect, name='index'),
     path('admin/', admin.site.urls),
-    path('mfa/', include(('mfa.urls', 'mfa'), namespace='mfa')),
+    path('mfa/', include('mfa.urls')),
     path('accounts/', include('django.contrib.auth.urls')),
     path('profile/', include('auth_system.urls')),
 ]

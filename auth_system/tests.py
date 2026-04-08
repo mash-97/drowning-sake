@@ -1,10 +1,8 @@
-from unittest.mock import patch
-
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
-from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
-from django_otp.plugins.otp_totp.models import TOTPDevice
+from mfa.models import User_Keys
+import pyotp
 
 from .models import AuthenticationAuditLog, GlobalTwoFactorSettings, UserProfile
 
@@ -165,8 +163,18 @@ class AdminViewsTests(TestCase):
 		profile.two_fa_enforced = True
 		profile.totp_verified = True
 		profile.save()
-		TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
-		StaticDevice.objects.create(user=self.user, name="backup", confirmed=True)
+		User_Keys.objects.create(
+			username=self.user.username,
+			key_type="TOTP",
+			enabled=True,
+			properties={"secret_key": pyotp.random_base32()},
+		)
+		User_Keys.objects.create(
+			username=self.user.username,
+			key_type="RECOVERY",
+			enabled=True,
+			properties={"secret_keys": []},
+		)
 
 		self.client.login(username="admin", password="pass12345")
 		response = self.client.post(
@@ -179,8 +187,8 @@ class AdminViewsTests(TestCase):
 		profile.refresh_from_db()
 		self.assertFalse(profile.two_fa_enforced)
 		self.assertFalse(profile.totp_verified)
-		self.assertFalse(TOTPDevice.objects.filter(user=self.user).exists())
-		self.assertFalse(StaticDevice.objects.filter(user=self.user).exists())
+		self.assertFalse(User_Keys.objects.filter(username=self.user.username, key_type="TOTP").exists())
+		self.assertFalse(User_Keys.objects.filter(username=self.user.username, key_type="RECOVERY").exists())
 
 
 class TotpFlowTests(TestCase):
@@ -204,19 +212,23 @@ class TotpFlowTests(TestCase):
 		)
 		self.assertEqual(response.status_code, 200)
 		self.assertTrue(
-			TOTPDevice.objects.filter(
-				user=self.user, name="default", confirmed=False
+			User_Keys.objects.filter(
+				username=self.user.username, key_type="TOTP", enabled=False
 			).exists()
 		)
 
-	@patch("django_otp.plugins.otp_totp.models.TOTPDevice.verify_token", return_value=True)
-	def test_setup_totp_post_confirms_device_and_generates_backup_codes(self, _mock_verify):
+	def test_setup_totp_post_confirms_device_and_generates_backup_codes(self):
 		# Prime the setup flow so the default device exists.
 		self.client.get(reverse("profile:setup_totp", kwargs={"user_id": self.user.id}))
+		pending_key = User_Keys.objects.filter(
+			username=self.user.username, key_type="TOTP", enabled=False
+		).order_by("-id").first()
+		secret_key = pending_key.properties["secret_key"]
+		token = pyotp.TOTP(secret_key).now()
 
 		response = self.client.post(
 			reverse("profile:setup_totp", kwargs={"user_id": self.user.id}),
-			data={"token": "123456"},
+			data={"token": token},
 		)
 		self.assertEqual(response.status_code, 302)
 		self.assertEqual(
@@ -224,11 +236,15 @@ class TotpFlowTests(TestCase):
 			reverse("profile:show_backup_codes", kwargs={"user_id": self.user.id}),
 		)
 
-		device = TOTPDevice.objects.get(user=self.user, name="default")
-		self.assertTrue(device.confirmed)
+		device = User_Keys.objects.filter(
+			username=self.user.username, key_type="TOTP", enabled=True
+		).first()
+		self.assertIsNotNone(device)
 
-		backup_device = StaticDevice.objects.get(user=self.user, name="backup")
-		self.assertEqual(StaticToken.objects.filter(device=backup_device).count(), 10)
+		recovery_key = User_Keys.objects.filter(
+			username=self.user.username, key_type="RECOVERY", enabled=True
+		).first()
+		self.assertEqual(len(recovery_key.properties.get("secret_keys", [])), 10)
 
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertTrue(profile.totp_verified)
@@ -249,18 +265,49 @@ class TotpFlowTests(TestCase):
 
 	def test_disable_totp_deletes_devices_and_updates_profile(self):
 		UserProfile.objects.get_or_create(user=self.user)
-		TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
-		StaticDevice.objects.create(user=self.user, name="backup", confirmed=True)
+		User_Keys.objects.create(
+			username=self.user.username,
+			key_type="TOTP",
+			enabled=True,
+			properties={"secret_key": pyotp.random_base32()},
+		)
+		User_Keys.objects.create(
+			username=self.user.username,
+			key_type="RECOVERY",
+			enabled=True,
+			properties={"secret_keys": []},
+		)
 
 		response = self.client.post(
 			reverse("profile:disable_totp", kwargs={"user_id": self.user.id})
 		)
 		self.assertEqual(response.status_code, 302)
-		self.assertFalse(TOTPDevice.objects.filter(user=self.user).exists())
-		self.assertFalse(StaticDevice.objects.filter(user=self.user).exists())
+		self.assertFalse(User_Keys.objects.filter(username=self.user.username, key_type="TOTP").exists())
+		self.assertFalse(User_Keys.objects.filter(username=self.user.username, key_type="RECOVERY").exists())
 
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertFalse(profile.totp_verified)
+
+	def test_delete_device_view_removes_selected_mfa2_device(self):
+		first = User_Keys.objects.create(
+			username=self.user.username,
+			key_type="TOTP",
+			enabled=True,
+			properties={"secret_key": pyotp.random_base32()},
+		)
+		second = User_Keys.objects.create(
+			username=self.user.username,
+			key_type="TOTP",
+			enabled=True,
+			properties={"secret_key": pyotp.random_base32()},
+		)
+
+		response = self.client.post(
+			reverse("profile:delete_device", kwargs={"user_id": self.user.id, "device_id": first.id})
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertFalse(User_Keys.objects.filter(pk=first.id).exists())
+		self.assertTrue(User_Keys.objects.filter(pk=second.id).exists())
 
 
 class TwoFactorEnforcementMiddlewareTests(TestCase):
@@ -293,6 +340,27 @@ class TwoFactorEnforcementMiddlewareTests(TestCase):
 			response.url,
 			reverse("profile:setup_totp", kwargs={"user_id": self.user.id}),
 		)
+
+	def test_middleware_redirects_to_mfa_challenge_when_not_verified(self):
+		GlobalTwoFactorSettings.objects.update_or_create(
+			pk=1,
+			defaults={
+				"enforce_2fa_globally": True,
+				"require_totp_on_admin": False,
+				"grace_period_days": 0,
+			},
+		)
+		User_Keys.objects.create(
+			username=self.user.username,
+			key_type="TOTP",
+			enabled=True,
+			properties={"secret_key": pyotp.random_base32()},
+		)
+
+		self.client.login(username="enforced", password="pass12345")
+		response = self.client.get(reverse("profile:view"))
+		self.assertEqual(response.status_code, 302)
+		self.assertIn("/mfa/", response.url)
 
 	def test_admin_enforcement_redirects_admin_without_device_to_setup(self):
 		GlobalTwoFactorSettings.objects.update_or_create(

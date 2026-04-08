@@ -3,7 +3,9 @@ from urllib.parse import urlencode
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django_otp.plugins.otp_totp.models import TOTPDevice
+from mfa.helpers import is_mfa
+from mfa.models import User_Keys
+from mfa.views import verify as mfa_verify
 
 from .models import GlobalTwoFactorSettings, UserProfile
 
@@ -28,13 +30,20 @@ class TwoFactorEnforcementMiddleware:
         if not self._is_2fa_required(user, settings_obj):
             return self.get_response(request)
 
-        has_confirmed_device = TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+        has_confirmed_device = User_Keys.objects.filter(
+            username=user.username,
+            key_type="TOTP",
+            enabled=True,
+        ).exists()
 
         if not has_confirmed_device:
             return redirect("profile:setup_totp", user_id=user.id)
 
-        is_verified = getattr(user, "is_verified", None)
-        if callable(is_verified) and not is_verified():
+        if not is_mfa(request):
+            request.session["mfa_next"] = request.get_full_path()
+            response = mfa_verify(request, user.username)
+            if response:
+                return response
             query = urlencode({"next": request.get_full_path()})
             return redirect(f"{reverse('login')}?{query}")
 
@@ -79,6 +88,9 @@ class TwoFactorEnforcementMiddleware:
         for prefix in exempt_prefixes:
             if path.startswith(prefix):
                 return True
+
+        if path.startswith('/mfa/'):
+            return True
 
         return path.startswith("/static/") or path.startswith("/media/")
 

@@ -3,13 +3,15 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods
-from django_otp.util import random_hex
-from django_otp.plugins.otp_totp.models import TOTPDevice
-from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
+from django.contrib.auth.hashers import make_password
 from django.utils import timezone
+from mfa.models import User_Keys
+import pyotp
 import qrcode
 import io
 import base64
+import random
+import string
 
 from .models import UserProfile, GlobalTwoFactorSettings, AuthenticationAuditLog
 from .forms import UserProfileForm, GlobalTwoFactorSettingsForm
@@ -41,6 +43,50 @@ def log_audit_event(request, event_type, user=None, success=True, details=None):
     )
 
 
+def _get_user_totp_keys(user, enabled=True):
+    return User_Keys.objects.filter(username=user.username, key_type='TOTP', enabled=enabled)
+
+
+def _list_user_devices(user):
+    return [
+        {
+            'id': key.id,
+            'name': f'mfa2-totp-{key.id}',
+            'confirmed_at': key.added_on,
+        }
+        for key in _get_user_totp_keys(user, enabled=True).order_by('id')
+    ]
+
+
+def _generate_recovery_codes(user, count=10):
+    User_Keys.objects.filter(username=user.username, key_type='RECOVERY').delete()
+    plain_codes = []
+    hashed_codes = []
+    for _ in range(count):
+        code = ''.join(random.choice(string.ascii_letters + string.digits) for _ in range(10))
+        plain_codes.append(code)
+        hashed_codes.append(make_password(code))
+
+    User_Keys.objects.create(
+        username=user.username,
+        key_type='RECOVERY',
+        enabled=True,
+        properties={'secret_keys': hashed_codes},
+    )
+    return plain_codes
+
+
+def _count_recovery_codes(user):
+    recovery_key = User_Keys.objects.filter(username=user.username, key_type='RECOVERY', enabled=True).first()
+    if not recovery_key:
+        return 0
+    return len((recovery_key.properties or {}).get('secret_keys', []))
+
+
+def _disable_user_2fa(user):
+    User_Keys.objects.filter(username=user.username, key_type__in=['TOTP', 'RECOVERY']).delete()
+
+
 @login_required
 def profile_view(request, user_id=None):
     """Display user profile page with tabs for basic info and settings."""
@@ -59,22 +105,16 @@ def profile_view(request, user_id=None):
     # Get or create user profile
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
     
-    # Get TOTP devices
-    totp_devices = TOTPDevice.objects.filter(user=profile_user, confirmed=True)
-    backup_devices = StaticDevice.objects.filter(user=profile_user, confirmed=True)
-    
-    # Get backup codes count
-    backup_codes_count = StaticToken.objects.filter(
-        device__in=backup_devices
-    ).count() if backup_devices.exists() else 0
+    totp_devices = _list_user_devices(profile_user)
+    backup_codes_count = _count_recovery_codes(profile_user)
     
     context = {
         'profile': profile,
         'profile_user': profile_user,
         'totp_devices': totp_devices,
-        'backup_devices': backup_devices,
+        'backup_devices': [],
         'backup_codes_count': backup_codes_count,
-        'has_2fa_enabled': totp_devices.exists(),
+        'has_2fa_enabled': bool(totp_devices),
     }
     
     return render(request, 'profile/tabs/basic_info.html', context)
@@ -133,19 +173,23 @@ def setup_totp_view(request, user_id=None):
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
     
     if request.method == 'GET':
-        # Generate TOTP secret
-        device, created = TOTPDevice.objects.get_or_create(
-            user=profile_user,
-            name='default',
-            defaults={'confirmed': False}
-        )
-        
-        if device.confirmed:
+        if _get_user_totp_keys(profile_user, enabled=True).exists():
             messages.info(request, 'TOTP is already enabled for this user.')
             return redirect('profile:totp_settings', user_id=profile_user.id)
-        
-        # Generate QR code
-        totp_url = device.config_url
+
+        # Keep only one pending enrollment key per user.
+        _get_user_totp_keys(profile_user, enabled=False).delete()
+        secret_key = pyotp.random_base32()
+        pending_key = User_Keys.objects.create(
+            username=profile_user.username,
+            key_type='TOTP',
+            enabled=False,
+            properties={'secret_key': secret_key},
+        )
+
+        totp_url = pyotp.totp.TOTP(secret_key).provisioning_uri(
+            str(profile_user.username), issuer_name='drowning_sake'
+        )
         qr = qrcode.QRCode()
         qr.add_data(totp_url)
         qr.make()
@@ -158,36 +202,23 @@ def setup_totp_view(request, user_id=None):
         context = {
             'profile_user': profile_user,
             'qr_code': f'data:image/png;base64,{img_str}',
-            'secret_key': device.key,
+            'secret_key': pending_key.properties.get('secret_key'),
         }
         
         return render(request, 'profile/settings/setup_totp.html', context)
     
     elif request.method == 'POST':
         token = request.POST.get('token', '').strip()
-        
-        device = TOTPDevice.objects.get(user=profile_user, name='default')
-        
-        if device.verify_token(token):
-            device.confirmed = True
-            device.save()
-            
-            # Generate backup codes
-            backup_device, created = StaticDevice.objects.get_or_create(
-                user=profile_user,
-                name='backup',
-                defaults={'confirmed': True}
-            )
-            
-            # Clear old tokens if any
-            backup_device.token_set.all().delete()
-            
-            # Generate 10 backup codes
-            backup_codes = []
-            for _ in range(10):
-                token_str = random_hex(8)
-                StaticToken.objects.create(device=backup_device, token=token_str)
-                backup_codes.append(token_str)
+
+        pending_key = _get_user_totp_keys(profile_user, enabled=False).order_by('-id').first()
+        secret_key = (pending_key.properties or {}).get('secret_key') if pending_key else None
+
+        if pending_key and secret_key and pyotp.TOTP(secret_key).verify(token, valid_window=1):
+            pending_key.enabled = True
+            pending_key.last_used = timezone.now()
+            pending_key.save(update_fields=['enabled', 'last_used'])
+
+            backup_codes = _generate_recovery_codes(profile_user, count=10)
             
             profile.totp_verified = True
             profile.last_totp_setup = timezone.now()
@@ -250,13 +281,13 @@ def totp_settings_view(request, user_id=None):
         return redirect('profile:view')
     
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
-    totp_devices = TOTPDevice.objects.filter(user=profile_user, confirmed=True)
+    totp_devices = _list_user_devices(profile_user)
     
     context = {
         'profile_user': profile_user,
         'profile': profile,
         'totp_devices': totp_devices,
-        'has_2fa_enabled': totp_devices.exists(),
+        'has_2fa_enabled': bool(totp_devices),
     }
     
     return render(request, 'profile/settings/totp_status.html', context)
@@ -277,9 +308,7 @@ def disable_totp_view(request, user_id=None):
         messages.error(request, 'You do not have permission to modify this.')
         return redirect('profile:view')
     
-    # Delete all TOTP and backup devices
-    TOTPDevice.objects.filter(user=profile_user).delete()
-    StaticDevice.objects.filter(user=profile_user).delete()
+    _disable_user_2fa(profile_user)
     
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
     profile.totp_verified = False
@@ -305,7 +334,7 @@ def device_list_view(request, user_id=None):
         messages.error(request, 'You do not have permission to view this.')
         return redirect('profile:view')
     
-    totp_devices = TOTPDevice.objects.filter(user=profile_user)
+    totp_devices = _list_user_devices(profile_user)
     
     context = {
         'profile_user': profile_user,
@@ -321,7 +350,7 @@ def delete_device_view(request, user_id, device_id):
     """Delete a TOTP device."""
     
     profile_user = get_object_or_404(User, pk=user_id)
-    device = get_object_or_404(TOTPDevice, pk=device_id, user=profile_user)
+    key = get_object_or_404(User_Keys, pk=device_id, username=profile_user.username, key_type='TOTP')
     
     # Check permissions
     if request.user != profile_user and not request.user.is_staff:
@@ -329,11 +358,11 @@ def delete_device_view(request, user_id, device_id):
         return redirect('profile:view')
     
     # Check if this is the last device
-    remaining_devices = TOTPDevice.objects.filter(user=profile_user).count()
+    remaining_devices = _get_user_totp_keys(profile_user, enabled=True).count()
     if remaining_devices == 1:
         messages.warning(request, 'This is your only device. Deleting it will disable 2FA.')
     
-    device.delete()
+    key.delete()
     log_audit_event(request, 'DEVICE_REMOVE', profile_user, details={'device_name': 'totp'})
     messages.success(request, 'Device deleted successfully.')
     
@@ -405,8 +434,7 @@ def user_2fa_status_view(request):
             profile.save(update_fields=['two_fa_enforced', 'totp_verified', 'updated_at'])
 
             # Disable active factors so login flow no longer prompts for OTP.
-            TOTPDevice.objects.filter(user=target_user).delete()
-            StaticDevice.objects.filter(user=target_user).delete()
+            _disable_user_2fa(target_user)
 
             if previous_state:
                 messages.success(request, f'2FA disabled for {target_user.username}.')
@@ -432,12 +460,12 @@ def user_2fa_status_view(request):
     user_statuses = []
     
     for user in users:
-        totp_devices = TOTPDevice.objects.filter(user=user, confirmed=True)
+        totp_devices = _list_user_devices(user)
         profile, _ = UserProfile.objects.get_or_create(user=user)
         user_statuses.append({
             'user': user,
-            'has_2fa': totp_devices.exists(),
-            'device_count': totp_devices.count(),
+            'has_2fa': bool(totp_devices),
+            'device_count': len(totp_devices),
             'last_login': user.last_login,
             'is_enforced': profile.two_fa_enforced,
         })
