@@ -262,6 +262,17 @@ class TotpFlowTests(TestCase):
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertFalse(profile.totp_verified)
 
+	@patch("django_otp.plugins.otp_totp.models.TOTPDevice.verify_token", return_value=True)
+	def test_otp_challenge_verifies_and_redirects(self, _mock_verify):
+		TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
+		response = self.client.post(
+			reverse("profile:otp_challenge") + "?next=" + reverse("profile:view"),
+			data={"token": "123456", "next": reverse("profile:view")},
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertEqual(response.url, reverse("profile:view"))
+		self.assertTrue(self.client.session.get("otp_verified", False))
+
 
 class TwoFactorEnforcementMiddlewareTests(TestCase):
 	def setUp(self):
@@ -312,4 +323,20 @@ class TwoFactorEnforcementMiddlewareTests(TestCase):
 			response.url,
 			reverse("profile:setup_totp", kwargs={"user_id": self.admin.id}),
 		)
+
+	def test_enforcement_redirects_user_with_device_to_otp_challenge(self):
+		GlobalTwoFactorSettings.objects.update_or_create(
+			pk=1,
+			defaults={
+				"enforce_2fa_globally": True,
+				"require_totp_on_admin": False,
+				"grace_period_days": 0,
+			},
+		)
+		TOTPDevice.objects.create(user=self.user, name="default", confirmed=True)
+
+		self.client.login(username="enforced", password="pass12345")
+		response = self.client.get(reverse("profile:view"))
+		self.assertEqual(response.status_code, 302)
+		self.assertIn(reverse("profile:otp_challenge"), response.url)
 

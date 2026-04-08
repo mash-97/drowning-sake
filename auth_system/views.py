@@ -2,7 +2,9 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib import messages
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django_otp import login as otp_login
 from django_otp.util import random_hex
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
@@ -39,6 +41,43 @@ def log_audit_event(request, event_type, user=None, success=True, details=None):
         details=details,
         session_id=request.session.session_key
     )
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def otp_challenge_view(request):
+    """Prompt for OTP verification when a user has configured devices."""
+    next_url = request.POST.get('next') or request.GET.get('next') or reverse('profile:view')
+
+    if request.method == 'POST':
+        token = request.POST.get('token', '').strip()
+        verified = False
+
+        for device in TOTPDevice.objects.filter(user=request.user, confirmed=True):
+            if device.verify_token(token):
+                otp_login(request, device)
+                verified = True
+                break
+
+        if not verified:
+            for static_device in StaticDevice.objects.filter(user=request.user, confirmed=True):
+                static_token = StaticToken.objects.filter(device=static_device, token=token).first()
+                if static_token:
+                    static_token.delete()
+                    otp_login(request, static_device)
+                    verified = True
+                    break
+
+        if verified:
+            request.session['otp_verified'] = True
+            return redirect(next_url)
+
+        messages.error(request, 'Invalid verification code. Please try again.')
+
+    context = {
+        'next': next_url,
+    }
+    return render(request, 'auth/otp_challenge.html', context)
 
 
 @login_required

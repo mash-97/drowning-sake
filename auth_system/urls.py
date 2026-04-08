@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 app_name = 'profile'
 urlpatterns = [
+    path('otp-challenge/', views.otp_challenge_view, name='otp_challenge'),
     # Profile views
     path('', views.profile_view, name='view'),
     path('<int:user_id>/', views.profile_view, name='view_by_id'),

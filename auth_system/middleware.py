@@ -33,10 +33,10 @@ class TwoFactorEnforcementMiddleware:
         if not has_confirmed_device:
             return redirect("profile:setup_totp", user_id=user.id)
 
-        is_verified = getattr(user, "is_verified", None)
-        if callable(is_verified) and not is_verified():
-            query = urlencode({"next": request.get_full_path()})
-            return redirect(f"{reverse('login')}?{query}")
+        otp_verified = request.session.get('otp_verified', False)
+        if not otp_verified:
+            query = urlencode({'next': request.get_full_path()})
+            return redirect(f"{reverse('profile:otp_challenge')}?{query}")
 
         return self.get_response(request)
 
@@ -65,6 +65,7 @@ class TwoFactorEnforcementMiddleware:
             reverse("index"),
             reverse("login"),
             reverse("logout"),
+            reverse("profile:otp_challenge"),
         }
 
         exempt_prefixes = {
