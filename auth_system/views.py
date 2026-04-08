@@ -4,6 +4,8 @@ from django.contrib.auth.models import User
 from django.contrib import messages
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth import authenticate, login as auth_login
 from django_otp import login as otp_login
 from django_otp.util import random_hex
 from django_otp.plugins.otp_totp.models import TOTPDevice
@@ -43,24 +45,79 @@ def log_audit_event(request, event_type, user=None, success=True, details=None):
     )
 
 
-@login_required
+@require_http_methods(['GET', 'POST'])
+def custom_login_view(request):
+    """
+    Custom login view that handles TOTP verification flow.
+    If user has TOTP enabled, they are directed to OTP challenge instead of direct login.
+    """
+    if request.user.is_authenticated:
+        return redirect('profile:view')
+    
+    if request.method == 'POST':
+        form = AuthenticationForm(request, data=request.POST)
+        if form.is_valid():
+            user = form.get_user()
+            
+            # Check if user has TOTP enabled
+            has_totp = TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+            
+            if has_totp:
+                # Store user in session temporarily (without full login)
+                request.session['_temp_auth_user_id'] = user.id
+                request.session['_temp_auth_backend'] = 'django.contrib.auth.backends.ModelBackend'
+                next_url = request.POST.get('next') or reverse('profile:view')
+                log_audit_event(request, 'LOGIN_ATTEMPT', user, success=True, details={'method': 'username_password'})
+                # Redirect to OTP challenge
+                return redirect(f"{reverse('profile:otp_challenge')}?next={next_url}")
+            else:
+                # Direct login for users without TOTP
+                auth_login(request, user)
+                log_audit_event(request, 'LOGIN_SUCCESS', user, details={'method': 'username_password'})
+                next_url = request.POST.get('next') or reverse('profile:view')
+                return redirect(next_url)
+        else:
+            # Log failed attempt
+            username = request.POST.get('username', 'unknown')
+            log_audit_event(request, 'LOGIN_FAILED', success=False, details={'username': username})
+    else:
+        form = AuthenticationForm()
+    
+    context = {
+        'form': form,
+        'next': request.GET.get('next', ''),
+    }
+    return render(request, 'registration/login.html', context)
+
+
 @require_http_methods(['GET', 'POST'])
 def otp_challenge_view(request):
-    """Prompt for OTP verification when a user has configured devices."""
+    """
+    Prompt for OTP verification when a user has configured devices.
+    Handles both fully authenticated users and users in temporary auth state from login.
+    """
+    # Get user - either from session (fully authenticated) or from temporary auth state
+    user = request.user
+    if not user.is_authenticated:
+        temp_user_id = request.session.get('_temp_auth_user_id')
+        if not temp_user_id:
+            return redirect('login')
+        user = get_object_or_404(User, pk=temp_user_id)
+    
     next_url = request.POST.get('next') or request.GET.get('next') or reverse('profile:view')
 
     if request.method == 'POST':
         token = request.POST.get('token', '').strip()
         verified = False
 
-        for device in TOTPDevice.objects.filter(user=request.user, confirmed=True):
+        for device in TOTPDevice.objects.filter(user=user, confirmed=True):
             if device.verify_token(token):
                 otp_login(request, device)
                 verified = True
                 break
 
         if not verified:
-            for static_device in StaticDevice.objects.filter(user=request.user, confirmed=True):
+            for static_device in StaticDevice.objects.filter(user=user, confirmed=True):
                 static_token = StaticToken.objects.filter(device=static_device, token=token).first()
                 if static_token:
                     static_token.delete()
@@ -69,10 +126,19 @@ def otp_challenge_view(request):
                     break
 
         if verified:
+            # If user was in temporary auth state, now fully authenticate
+            if not request.user.is_authenticated and '_temp_auth_user_id' in request.session:
+                auth_login(request, user)
+                del request.session['_temp_auth_user_id']
+                if '_temp_auth_backend' in request.session:
+                    del request.session['_temp_auth_backend']
+            
             request.session['otp_verified'] = True
+            log_audit_event(request, 'LOGIN_SUCCESS', user, details={'method': 'otp'})
             return redirect(next_url)
 
         messages.error(request, 'Invalid verification code. Please try again.')
+        log_audit_event(request, 'LOGIN_FAILED', user, details={'reason': 'invalid_otp'})
 
     context = {
         'next': next_url,

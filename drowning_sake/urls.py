@@ -20,6 +20,8 @@ from django.urls import path
 from django.urls.conf import include
 from django.conf.urls.static import static
 from django.conf import settings
+from auth_system.views import custom_login_view
+
 def index_redirect(request):
     if request.user.is_authenticated:
         return redirect('profile:view')
@@ -28,6 +30,7 @@ def index_redirect(request):
 urlpatterns = [
     path('', index_redirect, name='index'),
     path('admin/', admin.site.urls),
+    path('accounts/login/', custom_login_view, name='login'),
     path('accounts/', include('django.contrib.auth.urls')),
     path('profile/', include('auth_system.urls')),
 ]

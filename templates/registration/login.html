@@ -3,7 +3,7 @@
 {% block content %}
 <div style="max-width: 480px; margin: 2rem auto; background: #fff; padding: 1.5rem; border-radius: 4px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);">
     <h2 style="margin-bottom: 0.5rem;">Sign In</h2>
-    <p class="text-muted" style="margin-bottom: 1.5rem;">Enter your credentials to access your account.</p>
+    <p class="text-muted" style="margin-bottom: 1.5rem;">Enter your credentials to access your account. If you have two-factor authentication enabled, you'll be prompted to verify your identity.</p>
 
     {% if form.non_field_errors %}
         <div class="error-list">
@@ -20,7 +20,7 @@
 
         <div class="form-group">
             <label for="{{ form.username.id_for_label }}">Username</label>
-            {{ form.username }}
+            <input type="text" id="{{ form.username.id_for_label }}" name="username" class="form-control" value="{{ form.username.value|default:'' }}" required autofocus>
             {% if form.username.errors %}
                 <div class="error-list" style="margin-top: 0.25rem;">
                     <ul>
@@ -34,7 +34,7 @@
 
         <div class="form-group">
             <label for="{{ form.password.id_for_label }}">Password</label>
-            {{ form.password }}
+            <input type="password" id="{{ form.password.id_for_label }}" name="password" class="form-control" required>
             {% if form.password.errors %}
                 <div class="error-list" style="margin-top: 0.25rem;">
                     <ul>
