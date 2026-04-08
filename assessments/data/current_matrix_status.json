@@ -1,0 +1,79 @@
+{
+  "generated_date": "2026-04-08",
+  "plugins": [
+    {
+      "name": "two_factor_auth",
+      "command": "TWO_FA_PLUGIN=two_factor_auth python manage.py test auth_system assessments -v 2",
+      "django_check": "PASS",
+      "contract_tests": "PASS",
+      "integration_tests": "PASS",
+      "policy_tests": "PASS",
+      "recovery_reset_tests": "PASS",
+      "notes": [
+        "Current implementation baseline remains compatible with the existing django-two-factor-auth flow.",
+        "Adapter layer is now active and verified by tests.",
+        "Current backend implementations are shared/model-backed, not yet native plugin-specific integrations."
+      ],
+      "risks": [
+        "Plugin-specific behavior differences remain to be explored for a full apples-to-apples comparison."
+      ],
+      "scores": {
+        "functional_parity_35": 32,
+        "security_recovery_25": 23,
+        "integration_complexity_15": 12,
+        "operations_admin_15": 13,
+        "maintenance_docs_10": 8
+      },
+      "recommendation": "Adopt with caveats"
+    },
+    {
+      "name": "otp",
+      "command": "TWO_FA_PLUGIN=otp python manage.py test auth_system assessments -v 2",
+      "django_check": "PASS",
+      "contract_tests": "PASS",
+      "integration_tests": "PASS",
+      "policy_tests": "PASS",
+      "recovery_reset_tests": "PASS",
+      "notes": [
+        "Backend selector resolves correctly to the OTP adapter.",
+        "Adapter layer is shared/model-backed for now so behavior remains comparable with the current project baseline."
+      ],
+      "risks": [
+        "Native django-otp-specific differences are not yet separated from the shared implementation."
+      ],
+      "scores": {
+        "functional_parity_35": 31,
+        "security_recovery_25": 22,
+        "integration_complexity_15": 13,
+        "operations_admin_15": 13,
+        "maintenance_docs_10": 8
+      },
+      "recommendation": "Adopt with caveats"
+    },
+    {
+      "name": "mfa2",
+      "command": "TWO_FA_PLUGIN=mfa2 python manage.py test auth_system assessments -v 2",
+      "django_check": "PASS",
+      "contract_tests": "PASS",
+      "integration_tests": "PASS",
+      "policy_tests": "PASS",
+      "recovery_reset_tests": "PASS",
+      "notes": [
+        "Backend selector resolves correctly to the MFA2 adapter.",
+        "Adapter layer is shared/model-backed for now so behavior remains comparable with the current project baseline."
+      ],
+      "risks": [
+        "Native django-mfa2-specific differences are not yet separated from the shared implementation."
+      ],
+      "scores": {
+        "functional_parity_35": 31,
+        "security_recovery_25": 22,
+        "integration_complexity_15": 13,
+        "operations_admin_15": 13,
+        "maintenance_docs_10": 8
+      },
+      "recommendation": "Adopt with caveats"
+    }
+  ]
+}
+

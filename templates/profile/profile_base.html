@@ -123,8 +123,8 @@
         <aside class="profile-sidebar">
             <div class="profile-header">
                 <div class="profile-avatar">
-                    {% if profile.avatar %}
-                        <img src="{{ profile.avatar.url }}" alt="{{ profile_user.username }}">
+                    {% if profile_user.profile.avatar %}
+                        <img src="{{ profile_user.profile.avatar.url }}" alt="{{ profile_user.username }}">
                     {% else %}
                         👤
                     {% endif %}
@@ -164,6 +164,11 @@
                         <li>
                             <a href="{% url 'profile:admin_audit_log' %}" class="{% if 'admin_audit_log' in request.resolver_match.url_name %}active{% endif %}">
                                 📜 Audit Logs
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{% url 'assessments:index' %}" class="{% if request.resolver_match.namespace == 'assessments' %}active{% endif %}">
+                                📊 Assessments
                             </a>
                         </li>
                     {% endif %}

@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -25,10 +26,12 @@ SECRET_KEY = 'django-insecure-c_@&l_k%9dqlg0gt2v%df00i1$r@f_c!3#x)*r7c+(6=3l144_
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ["*"]
 
 
 # Application definition
+
+TWO_FA_PLUGIN = os.getenv('TWO_FA_PLUGIN', 'two_factor_auth').strip().lower()
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -41,9 +44,14 @@ INSTALLED_APPS = [
     'django_otp',
     'django_otp.plugins.otp_static',
     'django_otp.plugins.otp_totp',
-    'two_factor',
     'auth_system',
+    'assessments',
 ]
+
+if TWO_FA_PLUGIN == 'two_factor_auth':
+    INSTALLED_APPS.append('two_factor')
+elif TWO_FA_PLUGIN == 'mfa2':
+    INSTALLED_APPS.append('mfa')
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -125,7 +133,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
-LOGIN_URL = 'two_factor:login'
+LOGIN_URL = 'auth_login'
 LOGIN_REDIRECT_URL = 'profile:view'
 LOGOUT_REDIRECT_URL = 'index'
 # OTP & 2FA Configuration
@@ -133,3 +141,11 @@ OTP_TOTP_ISSUER = 'drowning_sake'
 SESSION_TIMEOUT = 30  # minutes
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+if TWO_FA_PLUGIN == 'mfa2':
+    TOKEN_ISSUER_NAME = OTP_TOTP_ISSUER
+    MFA_LOGIN_CALLBACK = 'auth_system.mfa_callbacks.mfa_login_callback'
+    MFA_UNALLOWED_METHODS = ['U2F', 'FIDO2', 'Email', 'Trusted Device']
+    MFA_SUCCESS_REGISTRATION_MSG = 'MFA setup completed successfully.'
+    BASE_URL = '/'
+

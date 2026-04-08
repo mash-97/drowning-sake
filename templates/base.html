@@ -55,6 +55,11 @@
             color: #333;
         }
 
+        nav a.active {
+            color: #333;
+            font-weight: 600;
+        }
+
         .user-menu {
             display: flex;
             align-items: center;
@@ -272,6 +277,7 @@
                         <li><a href="{% url 'profile:view_by_id' user.id %}">Profile</a></li>
                         {% if user.is_staff %}
                             <li><a href="{% url 'profile:admin_settings' %}">Admin</a></li>
+                            <li><a href="{% url 'assessments:index' %}" class="{% if request.resolver_match.namespace == 'assessments' %}active{% endif %}">Assessments</a></li>
                         {% endif %}
                         <li>
                             <form method="post" action="{% url 'logout' %}" style="display: inline; margin: 0;">
@@ -280,7 +286,7 @@
                             </form>
                         </li>
                     {% else %}
-                        <li><a href="{% url 'two_factor:login' %}">Login</a></li>
+                        <li><a href="{% url 'auth_login' %}">Login</a></li>
                     {% endif %}
                 </ul>
             </nav>

@@ -1,11 +1,9 @@
-from urllib.parse import urlencode
-
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
-from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import GlobalTwoFactorSettings, UserProfile
+from .two_factor_backends.factory import get_two_factor_backend
 
 
 class TwoFactorEnforcementMiddleware:
@@ -20,7 +18,9 @@ class TwoFactorEnforcementMiddleware:
         if not user or not user.is_authenticated:
             return self.get_response(request)
 
-        if self._is_exempt_path(request.path, user.id):
+        backend = get_two_factor_backend()
+
+        if self._is_exempt_path(request.path, user.id, backend):
             return self.get_response(request)
 
         settings_obj = GlobalTwoFactorSettings.get_settings()
@@ -28,15 +28,13 @@ class TwoFactorEnforcementMiddleware:
         if not self._is_2fa_required(user, settings_obj):
             return self.get_response(request)
 
-        has_confirmed_device = TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+        has_confirmed_device = backend.is_2fa_enabled(user)
 
         if not has_confirmed_device:
             return redirect("profile:setup_totp", user_id=user.id)
 
-        is_verified = getattr(user, "is_verified", None)
-        if callable(is_verified) and not is_verified():
-            query = urlencode({"next": request.get_full_path()})
-            return redirect(f"{reverse('two_factor:login')}?{query}")
+        if not backend.is_second_factor_verified(request, user):
+            return backend.begin_second_factor_challenge(request, user, request.get_full_path())
 
         return self.get_response(request)
 
@@ -60,12 +58,19 @@ class TwoFactorEnforcementMiddleware:
         return account_age_days >= settings_obj.grace_period_days
 
     @staticmethod
-    def _is_exempt_path(path, user_id):
+    def _is_exempt_path(path, user_id, backend):
         exempt_exact_paths = {
             reverse("index"),
-            reverse("two_factor:login"),
+            reverse("auth_login"),
             reverse("logout"),
         }
+
+        login_url_name = backend.get_login_url_name()
+        if login_url_name:
+            try:
+                exempt_exact_paths.add(reverse(login_url_name))
+            except Exception:
+                pass
 
         exempt_prefixes = {
             reverse("profile:setup_totp", kwargs={"user_id": user_id}),
@@ -77,6 +82,10 @@ class TwoFactorEnforcementMiddleware:
             return True
 
         for prefix in exempt_prefixes:
+            if path.startswith(prefix):
+                return True
+
+        for prefix in backend.get_exempt_path_prefixes():
             if path.startswith(prefix):
                 return True
 

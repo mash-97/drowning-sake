@@ -1,12 +1,13 @@
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .models import AuthenticationAuditLog, GlobalTwoFactorSettings, UserProfile
+from .two_factor_backends.factory import get_two_factor_backend
 
 
 class IndexRedirectTests(TestCase):
@@ -18,7 +19,7 @@ class IndexRedirectTests(TestCase):
 	def test_index_redirects_anonymous_user_to_login(self):
 		response = self.client.get(reverse("index"))
 		self.assertEqual(response.status_code, 302)
-		self.assertEqual(response.url, reverse("two_factor:login"))
+		self.assertEqual(response.url, reverse("auth_login"))
 
 	def test_index_redirects_authenticated_user_to_profile(self):
 		self.client.login(username="indexuser", password="pass12345")
@@ -53,7 +54,7 @@ class ProfileAccessTests(TestCase):
 	def test_profile_requires_login(self):
 		response = self.client.get(reverse("profile:view"))
 		self.assertEqual(response.status_code, 302)
-		self.assertIn(reverse("two_factor:login"), response.url)
+		self.assertIn(reverse("auth_login"), response.url)
 
 	def test_user_can_access_own_profile_and_profile_is_created(self):
 		self.client.login(username="owner", password="pass12345")
@@ -183,6 +184,51 @@ class AdminViewsTests(TestCase):
 		self.assertFalse(StaticDevice.objects.filter(user=self.user).exists())
 
 
+class TwoFactorBackendTests(TestCase):
+	def setUp(self):
+		self.user = User.objects.create_user(
+			username="backenduser", email="backend@example.com", password="pass12345"
+		)
+
+	def test_factory_resolves_all_supported_backends(self):
+		self.assertEqual(get_two_factor_backend("two_factor_auth").__class__.__name__, "DjangoTwoFactorAuthBackend")
+		self.assertEqual(get_two_factor_backend("otp").__class__.__name__, "DjangoOtpBackend")
+		self.assertEqual(get_two_factor_backend("mfa2").__class__.__name__, "DjangoMfa2Backend")
+
+	def test_wrapper_backends_expose_plugin_metadata(self):
+		two_factor_backend = get_two_factor_backend("two_factor_auth")
+		otp_backend = get_two_factor_backend("otp")
+		mfa2_backend = get_two_factor_backend("mfa2")
+
+		self.assertEqual(two_factor_backend.backend_name, "two_factor_auth")
+		self.assertEqual(two_factor_backend.plugin_module_name, "two_factor")
+		self.assertEqual(otp_backend.backend_name, "otp")
+		self.assertEqual(otp_backend.plugin_module_name, "django_otp")
+		self.assertEqual(mfa2_backend.backend_name, "mfa2")
+		self.assertTrue(hasattr(mfa2_backend, "plugin_module_candidates"))
+
+	@override_settings(TWO_FA_PLUGIN="otp")
+	def test_factory_uses_settings_when_plugin_name_not_passed(self):
+		self.assertEqual(get_two_factor_backend().__class__.__name__, "DjangoOtpBackend")
+
+	@patch("django_otp.plugins.otp_totp.models.TOTPDevice.verify_token", return_value=True)
+	def test_shared_backend_enrollment_backup_and_reset_flow(self, _mock_verify):
+		backend = get_two_factor_backend("two_factor_auth")
+		payload = backend.start_totp_enrollment(self.user)
+		self.assertTrue(payload.qr_code_data_uri.startswith("data:image/png;base64,"))
+		self.assertTrue(payload.secret_key)
+
+		self.assertTrue(backend.confirm_totp_enrollment(self.user, "123456"))
+		codes = backend.generate_backup_codes(self.user)
+		self.assertEqual(len(codes), 10)
+		self.assertTrue(backend.verify_backup_code(self.user, codes[0]))
+		self.assertFalse(backend.verify_backup_code(self.user, codes[0]))
+
+		result = backend.reset_user_2fa(self.user, revoke_devices=True)
+		self.assertTrue(result["disabled"])
+		self.assertFalse(backend.is_2fa_enabled(self.user))
+
+
 class TotpFlowTests(TestCase):
 	def setUp(self):
 		GlobalTwoFactorSettings.objects.update_or_create(
@@ -261,6 +307,17 @@ class TotpFlowTests(TestCase):
 
 		profile = UserProfile.objects.get(user=self.user)
 		self.assertFalse(profile.totp_verified)
+
+	def test_delete_device_view_uses_backend_and_removes_only_selected_device(self):
+		first = TOTPDevice.objects.create(user=self.user, name="first", confirmed=True)
+		second = TOTPDevice.objects.create(user=self.user, name="second", confirmed=True)
+
+		response = self.client.post(
+			reverse("profile:delete_device", kwargs={"user_id": self.user.id, "device_id": first.id})
+		)
+		self.assertEqual(response.status_code, 302)
+		self.assertFalse(TOTPDevice.objects.filter(pk=first.id).exists())
+		self.assertTrue(TOTPDevice.objects.filter(pk=second.id).exists())
 
 
 class TwoFactorEnforcementMiddlewareTests(TestCase):

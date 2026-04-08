@@ -1,0 +1,7 @@
+Django==6.0.3
+qrcode
+pillow
+django-otp
+django-two-factor
+django-mfa2
+

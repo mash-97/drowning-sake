@@ -3,16 +3,11 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib import messages
 from django.views.decorators.http import require_http_methods
-from django_otp.util import random_hex
-from django_otp.plugins.otp_totp.models import TOTPDevice
-from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django.utils import timezone
-import qrcode
-import io
-import base64
 
 from .models import UserProfile, GlobalTwoFactorSettings, AuthenticationAuditLog
 from .forms import UserProfileForm, GlobalTwoFactorSettingsForm
+from .two_factor_backends.factory import get_two_factor_backend
 
 
 def get_client_ip(request):
@@ -56,25 +51,21 @@ def profile_view(request, user_id=None):
         messages.error(request, 'You do not have permission to view this profile.')
         return redirect('profile:view')
     
+    backend = get_two_factor_backend()
+
     # Get or create user profile
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
-    
-    # Get TOTP devices
-    totp_devices = TOTPDevice.objects.filter(user=profile_user, confirmed=True)
-    backup_devices = StaticDevice.objects.filter(user=profile_user, confirmed=True)
-    
-    # Get backup codes count
-    backup_codes_count = StaticToken.objects.filter(
-        device__in=backup_devices
-    ).count() if backup_devices.exists() else 0
+
+    totp_devices = backend.list_devices(profile_user)
+    backup_codes_count = backend.get_backup_codes_count(profile_user)
     
     context = {
         'profile': profile,
         'profile_user': profile_user,
         'totp_devices': totp_devices,
-        'backup_devices': backup_devices,
+        'backup_devices': [],
         'backup_codes_count': backup_codes_count,
-        'has_2fa_enabled': totp_devices.exists(),
+        'has_2fa_enabled': backend.is_2fa_enabled(profile_user),
     }
     
     return render(request, 'profile/tabs/basic_info.html', context)
@@ -131,34 +122,19 @@ def setup_totp_view(request, user_id=None):
         return redirect('profile:view')
     
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
+    backend = get_two_factor_backend()
     
     if request.method == 'GET':
-        # Generate TOTP secret
-        device, created = TOTPDevice.objects.get_or_create(
-            user=profile_user,
-            name='default',
-            defaults={'confirmed': False}
-        )
-        
-        if device.confirmed:
+        if backend.is_2fa_enabled(profile_user):
             messages.info(request, 'TOTP is already enabled for this user.')
             return redirect('profile:totp_settings', user_id=profile_user.id)
-        
-        # Generate QR code
-        totp_url = device.config_url
-        qr = qrcode.QRCode()
-        qr.add_data(totp_url)
-        qr.make()
-        
-        img = qr.make_image(fill_color="black", back_color="white")
-        buffer = io.BytesIO()
-        img.save(buffer, format='PNG')
-        img_str = base64.b64encode(buffer.getvalue()).decode()
+
+        payload = backend.start_totp_enrollment(profile_user, request)
         
         context = {
             'profile_user': profile_user,
-            'qr_code': f'data:image/png;base64,{img_str}',
-            'secret_key': device.key,
+            'qr_code': payload.qr_code_data_uri,
+            'secret_key': payload.secret_key,
         }
         
         return render(request, 'profile/settings/setup_totp.html', context)
@@ -166,36 +142,15 @@ def setup_totp_view(request, user_id=None):
     elif request.method == 'POST':
         token = request.POST.get('token', '').strip()
         
-        device = TOTPDevice.objects.get(user=profile_user, name='default')
-        
-        if device.verify_token(token):
-            device.confirmed = True
-            device.save()
-            
-            # Generate backup codes
-            backup_device, created = StaticDevice.objects.get_or_create(
-                user=profile_user,
-                name='backup',
-                defaults={'confirmed': True}
-            )
-            
-            # Clear old tokens if any
-            backup_device.token_set.all().delete()
-            
-            # Generate 10 backup codes
-            backup_codes = []
-            for _ in range(10):
-                token_str = random_hex(8)
-                StaticToken.objects.create(device=backup_device, token=token_str)
-                backup_codes.append(token_str)
-            
+        if backend.confirm_totp_enrollment(profile_user, token):
+            backup_codes = backend.generate_backup_codes(profile_user)
+
             profile.totp_verified = True
             profile.last_totp_setup = timezone.now()
-            profile.save()
-            
+            profile.save(update_fields=['totp_verified', 'last_totp_setup', 'updated_at'])
+
             log_audit_event(request, '2FA_SETUP', profile_user, details={'device': 'totp'})
-            
-            # Redirect to display backup codes
+
             request.session['backup_codes'] = backup_codes
             return redirect('profile:show_backup_codes', user_id=profile_user.id)
         else:
@@ -250,13 +205,14 @@ def totp_settings_view(request, user_id=None):
         return redirect('profile:view')
     
     profile, created = UserProfile.objects.get_or_create(user=profile_user)
-    totp_devices = TOTPDevice.objects.filter(user=profile_user, confirmed=True)
+    backend = get_two_factor_backend()
+    totp_devices = backend.list_devices(profile_user)
     
     context = {
         'profile_user': profile_user,
         'profile': profile,
         'totp_devices': totp_devices,
-        'has_2fa_enabled': totp_devices.exists(),
+        'has_2fa_enabled': backend.is_2fa_enabled(profile_user),
     }
     
     return render(request, 'profile/settings/totp_status.html', context)
@@ -277,13 +233,8 @@ def disable_totp_view(request, user_id=None):
         messages.error(request, 'You do not have permission to modify this.')
         return redirect('profile:view')
     
-    # Delete all TOTP and backup devices
-    TOTPDevice.objects.filter(user=profile_user).delete()
-    StaticDevice.objects.filter(user=profile_user).delete()
-    
-    profile, created = UserProfile.objects.get_or_create(user=profile_user)
-    profile.totp_verified = False
-    profile.save()
+    backend = get_two_factor_backend()
+    backend.disable_2fa(profile_user, hard_reset=True)
     
     log_audit_event(request, '2FA_DISABLE', profile_user)
     messages.success(request, 'Two-factor authentication disabled.')
@@ -305,9 +256,11 @@ def device_list_view(request, user_id=None):
         messages.error(request, 'You do not have permission to view this.')
         return redirect('profile:view')
     
-    totp_devices = TOTPDevice.objects.filter(user=profile_user)
+    backend = get_two_factor_backend()
+    totp_devices = backend.list_devices(profile_user)
     
     context = {
+        'profile': profile_user,
         'profile_user': profile_user,
         'totp_devices': totp_devices,
     }
@@ -321,20 +274,23 @@ def delete_device_view(request, user_id, device_id):
     """Delete a TOTP device."""
     
     profile_user = get_object_or_404(User, pk=user_id)
-    device = get_object_or_404(TOTPDevice, pk=device_id, user=profile_user)
     
     # Check permissions
     if request.user != profile_user and not request.user.is_staff:
         messages.error(request, 'You do not have permission to modify this.')
         return redirect('profile:view')
     
-    # Check if this is the last device
-    remaining_devices = TOTPDevice.objects.filter(user=profile_user).count()
-    if remaining_devices == 1:
+    backend = get_two_factor_backend()
+    result = backend.delete_device(profile_user, device_id)
+
+    if not result.get('deleted'):
+        messages.error(request, 'Device not found or could not be deleted.')
+        return redirect('profile:device_list', user_id=profile_user.id)
+
+    if result.get('was_last_device'):
         messages.warning(request, 'This is your only device. Deleting it will disable 2FA.')
-    
-    device.delete()
-    log_audit_event(request, 'DEVICE_REMOVE', profile_user, details={'device_name': 'totp'})
+
+    log_audit_event(request, 'DEVICE_REMOVE', profile_user, details={'device_name': result.get('device_name', 'totp')})
     messages.success(request, 'Device deleted successfully.')
     
     return redirect('profile:device_list', user_id=profile_user.id)
@@ -362,6 +318,7 @@ def global_2fa_settings_view(request):
         form = GlobalTwoFactorSettingsForm(instance=settings)
     
     context = {
+        'profile': request.user,
         'profile_user': request.user,
         'form': form,
         'settings': settings,
@@ -404,9 +361,8 @@ def user_2fa_status_view(request):
             profile.totp_verified = False
             profile.save(update_fields=['two_fa_enforced', 'totp_verified', 'updated_at'])
 
-            # Disable active factors so login flow no longer prompts for OTP.
-            TOTPDevice.objects.filter(user=target_user).delete()
-            StaticDevice.objects.filter(user=target_user).delete()
+            backend = get_two_factor_backend()
+            backend.disable_2fa(target_user, hard_reset=True)
 
             if previous_state:
                 messages.success(request, f'2FA disabled for {target_user.username}.')
@@ -430,20 +386,22 @@ def user_2fa_status_view(request):
 
     users = User.objects.all()
     user_statuses = []
+    backend = get_two_factor_backend()
     
     for user in users:
-        totp_devices = TOTPDevice.objects.filter(user=user, confirmed=True)
+        devices = backend.list_devices(user)
         profile, _ = UserProfile.objects.get_or_create(user=user)
         user_statuses.append({
             'user': user,
-            'has_2fa': totp_devices.exists(),
-            'device_count': totp_devices.count(),
+            'has_2fa': backend.is_2fa_enabled(user),
+            'device_count': len(devices),
             'last_login': user.last_login,
             'is_enforced': profile.two_fa_enforced,
         })
     
     context = {
         'user_statuses': user_statuses,
+        'profile': request.user,
         'profile_user': request.user,
     }
     
@@ -461,6 +419,7 @@ def audit_log_view(request):
     logs = AuthenticationAuditLog.objects.all()[:100]  # Last 100 logs
     
     context = {
+        'profile': request.user,
         'logs': logs,
         'profile_user': request.user,
     }

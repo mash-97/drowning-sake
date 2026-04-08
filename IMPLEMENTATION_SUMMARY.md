@@ -182,7 +182,7 @@ Event Types:
 ```python
 INSTALLED_APPS += ['auth_system']
 
-LOGIN_URL = 'two_factor:login'
+LOGIN_URL = 'auth_login'
 LOGIN_REDIRECT_URL = 'profile:view'
 
 OTP_TOTP_ISSUER = 'drowning_sake'
@@ -375,6 +375,28 @@ Check if user viewing own or admin override
 - [ ] Recovery email functionality
 - [ ] Geographic login tracking
 - [ ] Anomaly detection
+
+### Plugin Evaluation Scaffolding (April 8, 2026)
+- Added adapter package: `auth_system/two_factor_backends/` (import-safe name)
+  - `base.py` adapter contract (`TwoFactorBackend`)
+  - `common.py` shared backend implementation
+  - `two_factor_auth_backend.py`, `otp_backend.py`, `mfa2_backend.py` wrapper modules for the plugin families
+  - `factory.py` selector using `TWO_FA_PLUGIN` and `settings.TWO_FA_PLUGIN`
+  - wrapper metadata now exposes plugin family names while reusing the shared common methods
+- Added `TEST_MATRIX.md` with exact local/docker command matrix and report template.
+- Added `docker-compose.test-matrix.yml` as a concise containerized matrix draft.
+- Existing runtime behavior is now routed through the backend adapter boundary for enrollment/disable/device status/device deletion flows.
+- Added canonical login route `auth_login` (`/auth/login/`) and backend-specific auth URL includes:
+  - `two_factor_auth` -> `/two-factor/`
+  - `mfa2` -> `/mfa/`
+
+### Assessments App (April 8, 2026)
+- Added app: `assessments` (staff-only views for test/assessment reports)
+  - `/assessments/` report index
+  - `/assessments/report/<report_name>/` report detail
+- Added command: `python manage.py generate_assessment_reports`
+  - Source: `assessments/data/current_matrix_status.json`
+  - Output: `reports/two_factor_auth_report.md`, `reports/otp_report.md`, `reports/mfa2_report.md`
 
 ---
 

@@ -60,6 +60,16 @@ python manage.py test auth_system -v 2
 ```
 
 See `TESTING_GUIDELINES.md` for coverage details and extension patterns.
+For plugin comparison runs, see `TEST_MATRIX.md`.
+
+Generate assessment reports from matrix status data:
+
+```bash
+python manage.py generate_assessment_reports
+```
+
+View generated reports in browser (staff-only):
+- `/assessments/`
 
 ---
 
@@ -118,10 +128,17 @@ See `TESTING_GUIDELINES.md` for coverage details and extension patterns.
 - `/profile/admin/settings/` - Global 2FA configuration
 - `/profile/admin/user-status/` - User 2FA status overview
 - `/profile/admin/audit-log/` - Authentication audit log
+- `/assessments/` - Plugin assessment report list (staff only)
 
 ### Legacy (django-two-factor)
 - `/two-factor/login/` - Login with 2FA
 - `/two-factor/backup/` - Enter backup code
+
+### Canonical Auth Entry (all backends)
+- `/auth/login/` - Backend-aware login entry (`two_factor`, `otp`, or `mfa2` selected by `TWO_FA_PLUGIN`)
+- Backend-specific challenge routes:
+  - `two_factor_auth`: `/two-factor/...`
+  - `mfa2`: `/mfa/...`
 
 ---
 
@@ -166,6 +183,8 @@ Logs all authentication events:
 - `PROJECT_SPECIFICATION.md` - Detailed spec
 - `IMPLEMENTATION_SUMMARY.md` - Implementation details
 - `TESTING_GUIDELINES.md` - Test execution and extension guide
+- `TEST_MATRIX.md` - Multi-plugin command matrix and report format
+- `PLUGIN_EVALUATION_SPEC.md` - Minimum-scope plugin evaluation spec
 
 ---
 

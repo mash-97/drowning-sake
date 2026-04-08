@@ -84,3 +84,12 @@ python manage.py test -v 2
 
 This catches configuration issues and auth/TOTP regressions early.
 
+## Plugin Matrix Draft
+
+For planned multi-plugin comparison (`TWO_FA_PLUGIN`), use:
+- `TEST_MATRIX.md` for exact command matrix and report template
+- `docker-compose.test-matrix.yml` for containerized matrix runs
+- `requirements-test.txt` for pinned test/dependency installation in matrix runs
+
+Current note: adapter scaffolding exists, runtime plugin switching is not wired yet.
+

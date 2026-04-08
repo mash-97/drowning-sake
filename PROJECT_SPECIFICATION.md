@@ -644,7 +644,7 @@ EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'  # Dev
 
 # Custom Auth
 AUTH_USER_MODEL = 'auth.User'  # Using default for now
-LOGIN_URL = 'two_factor:login'
+LOGIN_URL = 'auth_login'
 LOGIN_REDIRECT_URL = 'profile:view'
 ```
 

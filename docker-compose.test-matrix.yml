@@ -1,0 +1,17 @@
+services:
+  test:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ./:/app
+    environment:
+      TWO_FA_PLUGIN: ${TWO_FA_PLUGIN:-two_factor_auth}
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    command: >-
+      bash -lc "
+      pip install --no-cache-dir -r requirements-test.txt &&
+      python manage.py check &&
+      python manage.py test auth_system -v 2
+      "
+

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Assessments{% endblock %}
+{% block content %}
+<div style="max-width: 900px; margin: 2rem auto; background: #fff; border-radius: 4px; padding: 1.5rem;">
+    <h1 style="margin-bottom: 0.75rem;">Assessment Reports</h1>
+    <p style="color: #666; margin-bottom: 1.25rem;">Generated plugin comparison reports.</p>
+
+    {% if reports %}
+        <ul>
+            {% for report in reports %}
+                <li><a href="{% url 'assessments:detail' report %}">{{ report }}</a></li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No reports found in <code>reports/</code>. Run <code>python manage.py generate_assessment_reports</code>.</p>
+    {% endif %}
+</div>
+{% endblock %}
+

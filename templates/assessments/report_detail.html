@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ report_name }}{% endblock %}
+{% block content %}
+<div style="max-width: 980px; margin: 2rem auto; background: #fff; border-radius: 4px; padding: 1.5rem;">
+    <p style="margin-bottom: 1rem;"><a href="{% url 'assessments:index' %}">Back to reports</a></p>
+    <h1 style="margin-bottom: 1rem;">{{ report_name }}</h1>
+    <pre style="white-space: pre-wrap; background: #f8f9fa; padding: 1rem; border-radius: 4px;">{{ report_content }}</pre>
+</div>
+{% endblock %}
+
