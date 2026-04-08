@@ -36,7 +36,7 @@ class TwoFactorEnforcementMiddleware:
         is_verified = getattr(user, "is_verified", None)
         if callable(is_verified) and not is_verified():
             query = urlencode({"next": request.get_full_path()})
-            return redirect(f"{reverse('two_factor:login')}?{query}")
+            return redirect(f"{reverse('login')}?{query}")
 
         return self.get_response(request)
 
@@ -63,7 +63,7 @@ class TwoFactorEnforcementMiddleware:
     def _is_exempt_path(path, user_id):
         exempt_exact_paths = {
             reverse("index"),
-            reverse("two_factor:login"),
+            reverse("login"),
             reverse("logout"),
         }
 

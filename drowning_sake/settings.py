@@ -41,7 +41,6 @@ INSTALLED_APPS = [
     'django_otp',
     'django_otp.plugins.otp_static',
     'django_otp.plugins.otp_totp',
-    'two_factor',
     'auth_system',
 ]
 
@@ -125,7 +124,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
-LOGIN_URL = 'two_factor:login'
+LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'profile:view'
 LOGOUT_REDIRECT_URL = 'index'
 # OTP & 2FA Configuration
