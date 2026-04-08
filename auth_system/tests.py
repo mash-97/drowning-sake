@@ -18,7 +18,7 @@ class IndexRedirectTests(TestCase):
 	def test_index_redirects_anonymous_user_to_login(self):
 		response = self.client.get(reverse("index"))
 		self.assertEqual(response.status_code, 302)
-		self.assertEqual(response.url, reverse("two_factor:login"))
+		self.assertEqual(response.url, reverse("login"))
 
 	def test_index_redirects_authenticated_user_to_profile(self):
 		self.client.login(username="indexuser", password="pass12345")
@@ -53,7 +53,7 @@ class ProfileAccessTests(TestCase):
 	def test_profile_requires_login(self):
 		response = self.client.get(reverse("profile:view"))
 		self.assertEqual(response.status_code, 302)
-		self.assertIn(reverse("two_factor:login"), response.url)
+		self.assertIn(reverse("login"), response.url)
 
 	def test_user_can_access_own_profile_and_profile_is_created(self):
 		self.client.login(username="owner", password="pass12345")

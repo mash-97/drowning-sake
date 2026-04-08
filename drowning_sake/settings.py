@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -41,7 +42,7 @@ INSTALLED_APPS = [
     'django_otp',
     'django_otp.plugins.otp_static',
     'django_otp.plugins.otp_totp',
-    'two_factor',
+    'mfa',
     'auth_system',
 ]
 
@@ -125,7 +126,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
-LOGIN_URL = 'two_factor:login'
+LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'profile:view'
 LOGOUT_REDIRECT_URL = 'index'
 # OTP & 2FA Configuration
@@ -133,3 +134,11 @@ OTP_TOTP_ISSUER = 'drowning_sake'
 SESSION_TIMEOUT = 30  # minutes
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# django-mfa2 minimal configuration
+MFA_LOGIN_CALLBACK = 'auth_system.mfa_callbacks.mfa_login_callback'
+MFA_UNALLOWED_METHODS = ['U2F', 'FIDO2', 'Email', 'Trusted Device']
+MFA_SUCCESS_REGISTRATION_MSG = 'MFA setup completed successfully.'
+TOKEN_ISSUER_NAME = OTP_TOTP_ISSUER
+BASE_URL = '/'
+
